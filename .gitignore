@@ -1,0 +1,74 @@
+HELP.md
+target/
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### VS Code ###
+.vscode/
+
+### 本地敏感配置（严禁提交 Git） ###
+application-local.yaml
+
+### 本地运行日志（logback-spring.xml RollingFileAppender 输出，仅本机有效） ###
+/logs/
+
+# Claude Code 本地会话配置（可能含本地 API Key 等环境设置，仅本机有效）
+.claude/settings.local.json
+
+### 审查会话原始证据（含真实简历/回答等个人信息，仅本机留存，禁止提交） ###
+docs/review-session-13591-evidence.md
+
+### 前端（frontend/，阶段 6 起） ###
+node_modules/
+dist/
+*.local
+.env
+.env.*
+!.env.example
+
+# AI 助手本地工作目录（Trae / WorkBuddy / 截图缓存，仅本机有效）
+.trae/
+.workbuddy-ai/
+.screenshots/
+
+# 个人求职及审查材料（含本地路径与个人信息，仅本机留存，禁止提交）
+docs/resume-audit-report.md
+docs/v2-source-analysis-interview-report.md
+
+# Claude Code 本地配置目录（当前仅含本地会话配置 settings.local.json）
+.claude/
+
+### 开发规划与交接文档（仅本机保留，不随仓库发布） ###
+/CLAUDE.md
+/docs/handoff.md
+/docs/phase*-handoff.md
+/docs/v2-*-handoff.md
+/docs/v2-*-plan.md
+/docs/v2-fourth-group-legacy-audit.sql
+/docs/acceptance/h2-1b-t2-acceptance.ps1

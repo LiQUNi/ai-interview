@@ -1,0 +1,40 @@
+# ============================================================
+# 后端镜像构建上下文排除规则
+# 注意：本文件只影响 docker build 上下文，不改变 Git 跟踪状态。
+# ============================================================
+
+# ---- 版本控制与工具元数据 ----
+.git/
+.gitignore
+.gitattributes
+
+# ---- IDE / 工具目录 ----
+.idea/
+.claude/
+
+# ---- 本地构建产物（防止宿主机旧产物混入镜像）----
+target/
+
+# ---- 不属于后端镜像的目录 ----
+frontend/
+docs/
+
+# ---- Maven Wrapper（镜像内使用自带 mvn；宿主机 .mvn/wrapper jar 缺失不可用）----
+mvnw
+mvnw.cmd
+.mvn/
+
+# ---- 本地敏感配置（重点保护对象，任何层级均排除）----
+# application-local.yaml 含本地数据库密码等敏感值，禁止进入镜像；
+# 该文件位于 src/main/resources 下，若不排除会被 Maven 打包进 JAR。
+**/application-local.yaml
+*.local
+
+# ---- 环境变量与密钥文件 ----
+.env
+.env.*
+!.env.example
+
+# ---- 文档与开发辅助文件 ----
+*.md
+*.log

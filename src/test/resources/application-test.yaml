@@ -1,0 +1,42 @@
+# 测试专用配置（surefire 通过 spring.profiles.active=local,test 激活）：
+# 显式关闭 DeepSeek 自动配置（spring.ai.model.chat=none），
+# 测试中的 AI 能力由 AiTestConfig 提供的 FakeChatModel 代替，
+# 避免 Spring AI DeepSeek 自动配置与测试 Bean 冲突。
+spring:
+  ai:
+    model:
+      chat: none
+  datasource:
+    # 独立测试库：测试绝不连接开发库 ai_interview（第一组阶段 F）。
+    # 账号密码沿用 application-local.yaml（gitignored）中的本地配置，
+    # 此处只覆盖库名——不在此写凭据，避免把密码带进仓库。
+    # 启动期由 DatabaseIsolationGuard 执行 SELECT DATABASE() 复核，不符白名单直接 fail-fast。
+    url: jdbc:mysql://localhost:3306/ai_interview_test?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true
+    # 连接池上限：测试机 MySQL max_connections=151，而 Spring 测试上下文会被缓存
+    # （不同 @SpringBootTest 属性/@TestConfiguration 各自一个上下文、各自一个连接池）。
+    # Hikari 默认 minimum-idle = maximum-pool-size = 10，即每个上下文启动就占满 10 条连接，
+    # 上下文一多就会叠加撞上 max_connections，报 "Too many connections" 导致上下文启动失败。
+    # 这里显式收敛：按需增长到 6（并发测试峰值需求为 4：2 工作线程 + 2 跨连接验证），
+    # 空闲只保留 1 条，避免闲置上下文长期占用连接。
+    hikari:
+      maximum-pool-size: 6
+      minimum-idle: 1
+      connection-timeout: 30000
+
+# 测试隔离守卫白名单（逗号分隔）。只允许独立测试库，不允许出现开发库。
+test:
+  database:
+    allowed: ai_interview_test
+
+# ai.provider 显式固定为 deepseek：本地开发配置（application-local.yaml，gitignored）
+# 会随开发需要切换 ollama/deepseek，测试环境必须免疫该漂移——
+# 测试断言（如 AI 调用日志 provider 字段）以 deepseek 为既定基准。
+# 需要 Mock 的测试通过 @SpringBootTest(properties = "ai.provider=mock") 显式覆盖
+# （测试内联属性优先级高于 profile 配置文件）。
+
+ai:
+  provider: deepseek
+
+jwt:
+  # 仅测试环境使用的 JWT 签名密钥（非生产密钥），与生产 JWT_SECRET 无关
+  secret: test-only-jwt-secret-0123456789-abcdefghij

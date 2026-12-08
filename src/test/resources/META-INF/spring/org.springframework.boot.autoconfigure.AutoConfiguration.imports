@@ -1,0 +1,2 @@
+com.aiinterview.aiinterviewsystem.support.TestSecurityAutoConfiguration
+com.aiinterview.aiinterviewsystem.support.DatabaseIsolationAutoConfiguration

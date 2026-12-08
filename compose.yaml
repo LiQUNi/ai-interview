@@ -1,0 +1,109 @@
+# ============================================================
+# Docker Compose：AI 模拟面试与动态评估平台 V2（三服务整合）
+#
+# 服务拓扑：
+#   浏览器 ──> frontend (Nginx, 127.0.0.1:8088) ──/api──> backend (8080, 仅内网) ──> mysql (3306, 127.0.0.1:13306)
+#
+# 使用前提：
+#   1. 复制 .env.example 为 .env 并按需修改（至少提供占位值），
+#      真实凭据只存在于本地 .env / 运行时环境变量，禁止提交仓库。
+#   2. 默认以 Mock AI Provider 启动（无需 DeepSeek API Key / 外部模型服务）。
+#
+# 配置入口（.env 中可覆盖）：
+#   MYSQL_ROOT_PASSWORD  MySQL root 密码（仅容器内部初始化使用）
+#   MYSQL_USER           应用专用账号（默认 ai_interview，后端不使用 root）
+#   MYSQL_PASSWORD       应用账号密码
+#   JWT_SECRET           JWT 签名密钥（HS256，至少 32 字节，缺失时后端启动失败）
+#   AI_PROVIDER          mock | deepseek | ollama（默认 mock）
+#   SPRING_AI_MODEL_CHAT none | deepseek | ollama（默认 none，与 AI_PROVIDER 成对）
+#   DEEPSEEK_API_KEY     仅 AI_PROVIDER=deepseek 时必填
+#
+# 切 DeepSeek：AI_PROVIDER=deepseek + SPRING_AI_MODEL_CHAT=deepseek + DEEPSEEK_API_KEY
+# 切 Ollama（本地，服务不在 Compose 内）：AI_PROVIDER=ollama + SPRING_AI_MODEL_CHAT=ollama，
+#   并在 backend.environment 追加 SPRING_AI_OLLAMA_BASE_URL 指向宿主机 Ollama
+#   （Docker Desktop 上为 http://host.docker.internal:11434，模型名用 SPRING_AI_OLLAMA_CHAT_MODEL）。
+# ============================================================
+
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      # root 密码仅用于容器内部初始化与管理，后端不使用 root 连接
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ai_interview
+      MYSQL_USER: ${MYSQL_USER:-ai_interview}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    ports:
+      # 仅绑定回环地址，避免暴露外网；13306 避免与宿主机现有 3306 冲突
+      - "127.0.0.1:13306:3306"
+    volumes:
+      # 数据持久化命名卷
+      - mysql-data:/var/lib/mysql
+      # 初始化脚本：官方镜像仅在数据目录为空时，按文件名顺序执行
+      # /docker-entrypoint-initdb.d 下的 *.sql。
+      # 顺序不可调整：01 建库建表 → 02 Phase 4（建 ai_call_log、补状态列）
+      # → 03 第一组（session_summary.coverage_summary、ai_call_log.scene 注释）
+      # → 04 第四组（weakness_sources 依赖 coverage_summary；
+      #    answer_score.skill_identity 依赖 01 的 skill 列；并删除旧唯一索引）。
+      # 注意：向已初始化的数据卷新增脚本不会补执行，已有库需按迁移记录人工核查。
+      - ./docs/v1-database-init.sql:/docker-entrypoint-initdb.d/01-v1-database-init.sql:ro
+      - ./docs/v2-phase4-ddl.sql:/docker-entrypoint-initdb.d/02-v2-phase4-ddl.sql:ro
+      - ./docs/v2-first-group-ddl.sql:/docker-entrypoint-initdb.d/03-v2-first-group-ddl.sql:ro
+      - ./docs/v2-fourth-group-ddl.sql:/docker-entrypoint-initdb.d/04-v2-fourth-group-ddl.sql:ro
+    healthcheck:
+      # mysqladmin ping 在临时初始化服务器阶段不会成功，因此健康 = 初始化脚本已执行完毕
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+  backend:
+    # 复用 Task 2 后端镜像（根目录 Dockerfile，构建上下文为仓库根目录）
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ai-interview-v2:latest
+    restart: unless-stopped
+    environment:
+      # 覆盖 application.yaml 默认值（localhost:3306 / root），改用 Compose 内服务名与专用账号
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/ai_interview?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-ai_interview}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      # JWT 密钥：application.yaml 中 ${JWT_SECRET} 无默认值，缺失时启动失败（安全快速失败）
+      JWT_SECRET: ${JWT_SECRET}
+      # 默认 Mock：无外部模型依赖，无需任何 API Key
+      AI_PROVIDER: ${AI_PROVIDER:-mock}
+      SPRING_AI_MODEL_CHAT: ${SPRING_AI_MODEL_CHAT:-none}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      # 项目无 Actuator；/auth/login 为 Security 放行的真实端点，
+      # 任意 HTTP 响应即证明 Web 层就绪（端口绑定发生在 Spring 启动完成之后）。
+      # 基础镜像 eclipse-temurin:21-jre-jammy 自带 curl（2026-10-16 实测确认）。
+      test: ["CMD-SHELL", "curl -s -o /dev/null http://127.0.0.1:8080/auth/login || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    # 不映射宿主机端口：浏览器统一经前端 Nginx 同源 /api 访问，
+    # 宿主 8080 保留给本地开发（mvn spring-boot:run）使用
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: ai-interview-frontend:latest
+    restart: unless-stopped
+    ports:
+      # 仅绑定回环地址；8088 避免与本地开发后端 8080 冲突
+      - "127.0.0.1:8088:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  mysql-data:

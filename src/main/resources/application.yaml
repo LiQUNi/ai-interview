@@ -1,0 +1,83 @@
+spring:
+  application:
+    name: ai-interview-system
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3306/ai_interview?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true
+    username: root
+    password: ${MYSQL_PASSWORD:}
+  ai:
+    model:
+      # none = 未启用 AI 模型：应用可正常启动，调用 AI 接口时返回明确错误
+      # 启用 DeepSeek：改为 deepseek，并在环境变量或本地配置中提供 DEEPSEEK_API_KEY
+      # 启用 Ollama（本地模型，无需 API Key）：改为 ollama，并启动本地 Ollama 服务
+      chat: none
+    deepseek:
+      api-key: ${DEEPSEEK_API_KEY}
+      # API Key 只通过环境变量或本地未提交配置提供，禁止写入 Git
+      chat:
+        model: deepseek-flash
+        options:
+          temperature: 0.2
+    # 重试策略（Spring AI 2.0.1，见 spring-ai-autoconfigure-retry）：
+    # 该版本的 SpringAiRetryAutoConfiguration 把 max-attempts 直接传给 RetryPolicy.maxRetries，
+    # 元数据默认值 10 表示首次失败后再重试 10 次（一次业务调用最多 11 次底层 HTTP 尝试）；
+    # 元数据默认退避为 initial-interval=2000ms、multiplier=5，且 backoff.max-interval
+    # 在 2.0.1 元数据中未声明默认值（即不设单次等待上限）。
+    # 这与前端/后端的 120 秒超时不匹配，且 ai_call_log 只记录业务调用一行、无法反映底层尝试次数。
+    # 因此显式关闭自动重试：max-attempts=0 即 RetryPolicy.maxRetries(0)，单次尝试。
+    # 下列 backoff 数值仅为显式化记录（max-attempts=0 时退避不生效），不作为默认值声明。
+    retry:
+      max-attempts: 0
+      on-client-errors: false
+      backoff:
+        initial-interval: 2000ms
+        multiplier: 5
+        max-interval: 180000ms
+    # 本地 Ollama 模型最小配置（开发环境使用，均为非敏感配置）：
+    # ollama:
+    #   base-url: http://localhost:11434   # 默认即本机 11434，可省略
+    #   chat:
+    #     model: qwen2.5                  # 必须是已在 Ollama 中拉取的模型
+    #     temperature: 0.2                # 低温度保证结构化输出稳定
+  servlet:
+    multipart:
+      # 简历文件上传（Phase 3 文件解析）：单文件最大 10MB，整个请求最大 12MB（留出表单边界开销）
+      max-file-size: 10MB
+      max-request-size: 12MB
+
+# ============ AI Provider 选择（本应用自定义配置，见 config/AiProviderConfig） ============
+# 通过 ai.provider 选择唯一生效的 AiProvider Bean（三个条件互斥，容器中最多一个）：
+#   deepseek —— 需 spring.ai.model.chat=deepseek 与 DEEPSEEK_API_KEY（正式展示）
+#   ollama   —— 需 spring.ai.model.chat=ollama 与本地 Ollama 服务（本地开发）
+#   mock     —— 需 spring.ai.model.chat=none，无需外部服务（测试/演示）
+# 缺省（未声明 ai.provider）回退为 deepseek：应用正常启动，调用 AI 时报明确配置错误。
+# ai.provider 必须与 spring.ai.model.chat 成对配置；也可通过环境变量 AI_PROVIDER 提供。
+# 取值不在上述三者内时无任何 Provider Bean，应用启动失败（配置错误在启动期暴露）。
+# 示例（正式展示）：
+# ai:
+#   provider: deepseek
+
+jwt:
+  # JWT 签名密钥（HS256，要求至少 32 字节）：只通过环境变量提供，禁止写入 Git
+  secret: ${JWT_SECRET}
+  # Token 有效期（秒），默认 24 小时
+  expiration-seconds: 86400
+
+# T2-C 验收 AI 调用预算（口径 B：进入真实模型调用边界的尝试数）。
+# 默认关闭；仅 acceptance profile 显式开启。上限默认值由实际验收执行路径推导，
+# 场景上限与全局上限同时生效，任一耗尽即在模型调用之前拒绝。
+ai:
+  budget:
+    enabled: false
+    global-limit: 24
+    run-ttl: 6h
+    cleanup-interval-ms: 600000
+    scene-limits:
+      JD_ANALYSIS: 1
+      RESUME_ANALYSIS: 1
+      QUESTION_GENERATION: 8
+      QUESTION_CONSISTENCY: 8
+      ANSWER_ANALYSIS: 3
+      EVALUATION: 1
+      PRACTICE_GENERATION: 1

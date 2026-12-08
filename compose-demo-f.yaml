@@ -1,0 +1,51 @@
+# ============================================================
+# Docker Compose：阶段 F 独立验收数据库（项目 ai-interview-demo-f）
+#
+# 目标：在独立 MySQL 实例（仅绑定 127.0.0.1:3307）、独立 volume、
+#      独立网络中构建验收库 ai_interview_demo_accept，与阶段 D 验收环境、
+#      开发库（ai_interview）完全隔离。
+#
+# 说明：
+#   1. 仅启动 mysql 容器（不含 frontend/backend），验收测试直接连接本库。
+#   2. 使用独立 Compose 项目名 ai-interview-demo-f 启动，避免与主栈资源重名：
+#        docker compose -p ai-interview-demo-f -f compose-demo-f.yaml up -d
+#   3. 初始化脚本按文件名顺序执行（仅首次空数据卷时）：
+#        01 建库建表（docs/acceptance/v1-database-init.sql，库名已改为 ai_interview_demo_accept）
+#        02 Phase 4（docs/acceptance/v2-phase4-ddl.sql，USE/TABLE_SCHEMA 已改为 ai_interview_demo_accept）
+#        03 第一组（复用 docs/v2-first-group-ddl.sql，脚本用 DATABASE()）
+#        04 第四组（复用 docs/v2-fourth-group-ddl.sql，脚本用 DATABASE()）
+#
+# 凭据沿用 .env（MYSQL_ROOT_PASSWORD 等）；默认值为本地占位值，真实凭据不入库。
+# ============================================================
+
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      # root 密码仅用于容器内部初始化与管理；
+      # 验收应用使用下方应用账号 ai_interview（application-acceptance.yaml 同名账号），不使用 root。
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root-placeholder-123}
+      MYSQL_DATABASE: ai_interview_demo_accept
+      MYSQL_USER: ${MYSQL_USER:-ai_interview}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-app-placeholder-123}
+    ports:
+      # 仅绑定回环地址；3307 避免与阶段 D（13306）/ 本地开发（3306）冲突
+      - "127.0.0.1:3307:3306"
+    volumes:
+      # 独立命名卷（项目名前缀 ai-interview-demo-f_mysql-data），与阶段 D 数据卷隔离
+      - mysql-data:/var/lib/mysql
+      - ./docs/acceptance/v1-database-init.sql:/docker-entrypoint-initdb.d/01-v1-database-init.sql:ro
+      - ./docs/acceptance/v2-phase4-ddl.sql:/docker-entrypoint-initdb.d/02-v2-phase4-ddl.sql:ro
+      - ./docs/v2-first-group-ddl.sql:/docker-entrypoint-initdb.d/03-v2-first-group-ddl.sql:ro
+      - ./docs/v2-fourth-group-ddl.sql:/docker-entrypoint-initdb.d/04-v2-fourth-group-ddl.sql:ro
+    healthcheck:
+      # 健康 = 初始化脚本已执行完毕（临时初始化服务器阶段 mysqladmin ping 不成功）
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 60s
+
+volumes:
+  mysql-data:

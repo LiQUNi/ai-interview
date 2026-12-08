@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+    <!-- 只引入默认属性（CONSOLE_LOG_PATTERN / FILE_LOG_PATTERN / LOG_LEVEL_PATTERN 等）
+         与控制台 appender，不引入 base.xml / file-appender.xml -->
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+
+    <!-- 显式声明 root：只挂 CONSOLE，level 保持 Boot 默认 INFO，
+         与无本文件时的控制台行为完全一致 -->
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+
+    <!-- 仅 local 且非 test：surefire 固定激活 local,test，必须用 !test 排除。
+         appender 声明与 logger 引用处于同一 springProfile 块内，
+         块不匹配时不存在对已跳过 appender 的悬空引用 -->
+    <springProfile name="local &amp; !test">
+        <appender name="AI_PARSER_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+            <file>logs/ai-interview.log</file>
+            <append>true</append>
+            <!-- 双保险：即使该类未来新增非 WARN 日志，也只落盘 WARN -->
+            <filter class="ch.qos.logback.classic.filter.LevelFilter">
+                <level>WARN</level>
+                <onMatch>ACCEPT</onMatch>
+                <onMismatch>DENY</onMismatch>
+            </filter>
+            <encoder>
+                <pattern>${FILE_LOG_PATTERN}</pattern>
+                <charset>UTF-8</charset>
+            </encoder>
+            <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+                <fileNamePattern>logs/ai-interview.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+                <maxFileSize>10MB</maxFileSize>
+                <maxHistory>14</maxHistory>
+                <totalSizeCap>100MB</totalSizeCap>
+            </rollingPolicy>
+        </appender>
+
+        <!-- 精确绑定单一 logger；additivity=true：事件先写 AI_PARSER_FILE，
+             再上抛 root -> CONSOLE，控制台不丢 -->
+        <logger name="com.aiinterview.aiinterviewsystem.ai.provider.AiResponseParser"
+                additivity="true">
+            <appender-ref ref="AI_PARSER_FILE"/>
+        </logger>
+    </springProfile>
+</configuration>

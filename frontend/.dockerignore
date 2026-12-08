@@ -1,0 +1,10 @@
+# 前端镜像构建上下文排除规则（构建上下文为 frontend/ 目录）
+
+# 本地依赖与构建产物（镜像内自行安装 / 构建）
+node_modules/
+dist/
+
+# 环境变量文件（API 基址硬编码为同源 /api，构建不依赖 .env）
+.env
+.env.*
+!.env.example
